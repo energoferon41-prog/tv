@@ -6,11 +6,12 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
 #screen {
     position: absolute;
-    left: 50%;
-    top: 50%;
-    width: calc(var(--k) * 16px);
-    height: calc(var(--k) * 9px);
-    transform: translate(-50%, -50%);
+    left: 0;
+    top: 0;
+    width: 1280px;
+    height: 720px;
+    transform-origin: 0 0;
+    transform: scale(var(--x), var(--y));
     border: 0;
     pointer-events: none;
 }
@@ -20,7 +21,6 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 <div id="screen"></div>
 <script>
 const query = new URLSearchParams(location.search);
-const ZOOM = 1.2;
 let player;
 let ready = false;
 let started = false;
@@ -28,7 +28,10 @@ let ended = false;
 
 const log = text => console.log("tv:" + text);
 
-const fit = () => document.documentElement.style.setProperty("--k", Math.max(innerWidth / 16, innerHeight / 9) * ZOOM);
+const fit = () => {
+    document.documentElement.style.setProperty("--x", innerWidth / 1280);
+    document.documentElement.style.setProperty("--y", innerHeight / 720);
+};
 addEventListener("resize", fit);
 fit();
 
@@ -58,11 +61,12 @@ function onYouTubeIframeAPIReady() {
             },
             onStateChange(event) {
                 if (event.data === YT.PlayerState.PLAYING) {
-                    if (!started) {
+                    const first = !started;
+                    if (first) {
                         started = true;
                         log("dur:" + player.getDuration());
                     }
-                    setTimeout(() => player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), 700);
+                    setTimeout(() => player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), first ? 0 : 400);
                 }
                 if (event.data === YT.PlayerState.PAUSED) log("pause");
                 if (event.data === YT.PlayerState.ENDED) {
