@@ -22,6 +22,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 const query = new URLSearchParams(location.search);
 const ZOOM = 1.2;
 let player;
+let ready = false;
 let started = false;
 let ended = false;
 
@@ -30,6 +31,8 @@ const log = text => console.log("tv:" + text);
 const fit = () => document.documentElement.style.setProperty("--k", Math.max(innerWidth / 16, innerHeight / 9) * ZOOM);
 addEventListener("resize", fit);
 fit();
+
+setInterval(() => ready && !started && !ended && player.playVideo(), 1000);
 
 function onYouTubeIframeAPIReady() {
     player = new YT.Player("screen", {
@@ -48,6 +51,7 @@ function onYouTubeIframeAPIReady() {
         },
         events: {
             onReady() {
+                ready = true;
                 player.unMute();
                 player.setVolume(0);
                 player.playVideo();
