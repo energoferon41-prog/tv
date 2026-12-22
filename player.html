@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
+#p { position: fixed; left: 0; top: 0; width: 100%; height: 100%; border: 0 }
+</style>
+</head>
+<body>
+<div id="p"></div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+var q = new URLSearchParams(location.search), p, ok = false;
+
+function log(s) {
+    console.log("tv:" + s);
+}
+
+function onYouTubeIframeAPIReady() {
+    p = new YT.Player("p", {
+        width: "100%",
+        height: "100%",
+        videoId: q.get("v"),
+        playerVars: {autoplay: 1, controls: 0, rel: 0, fs: 0, disablekb: 1, iv_load_policy: 3, playsinline: 1, start: +q.get("t") || 0},
+        events: {
+            onReady: function () {
+                p.mute();
+                p.playVideo();
+            },
+            onStateChange: function (e) {
+                if (e.data != 1 || ok) return;
+                ok = true;
+                log("dur:" + p.getDuration());
+                log("ok");
+            },
+            onError: function (e) {
+                log("err:" + e.data);
+            }
+        }
+    });
+}
+
+window.tvSync = function (t, v, play) {
+    if (!ok) return;
+    var d = p.getDuration();
+    if (d && t >= d) return;
+    p.unMute();
+    p.setVolume(v);
+    if (Math.abs(p.getCurrentTime() - t) > 4) p.seekTo(t, true);
+    if (play) p.playVideo();
+    else p.pauseVideo();
+};
+</script>
+</body>
+</html>
