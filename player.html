@@ -49,15 +49,18 @@ function onYouTubeIframeAPIReady() {
         events: {
             onReady() {
                 player.unMute();
-                player.setVolume(+query.get("a") || 0);
+                player.setVolume(0);
                 player.playVideo();
             },
             onStateChange(event) {
-                if (event.data === YT.PlayerState.PLAYING && !started) {
-                    started = true;
-                    log("dur:" + player.getDuration());
-                    setTimeout(() => ended || log("ok"), 600);
+                if (event.data === YT.PlayerState.PLAYING) {
+                    if (!started) {
+                        started = true;
+                        log("dur:" + player.getDuration());
+                    }
+                    setTimeout(() => player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), 700);
                 }
+                if (event.data === YT.PlayerState.PAUSED) log("pause");
                 if (event.data === YT.PlayerState.ENDED) {
                     ended = true;
                     log("end");
@@ -75,11 +78,14 @@ function onYouTubeIframeAPIReady() {
 
 window.tvSync = (time, volume, play) => {
     if (!started || ended) return;
+    const states = YT.PlayerState;
+    const state = player.getPlayerState();
+    const running = state === states.PLAYING || state === states.BUFFERING;
+    if (player.isMuted()) player.unMute();
     player.setVolume(volume);
     if (Math.abs(player.getCurrentTime() - time) > 4) player.seekTo(time, true);
-    const state = player.getPlayerState();
-    if (play && state === YT.PlayerState.PAUSED) player.playVideo();
-    if (!play && state === YT.PlayerState.PLAYING) player.pauseVideo();
+    if (play && !running) player.playVideo();
+    if (!play && running) player.pauseVideo();
 };
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
