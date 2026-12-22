@@ -4,35 +4,59 @@
 <meta charset="utf-8">
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
-#p { position: fixed; left: 0; top: 0; width: 100%; height: 100%; border: 0 }
+#screen { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; border: 0; pointer-events: none; transform: scale(var(--s, 1)) }
 </style>
 </head>
 <body>
-<div id="p"></div>
-<script src="https://www.youtube.com/iframe_api"></script>
+<div id="screen"></div>
 <script>
-var q = new URLSearchParams(location.search), p, ok = false;
+var q = new URLSearchParams(location.search);
+var yt, ready, started, ok, ended, last = 0;
+var want = +q.get("t") || 0, vol = +q.get("a") || 0;
 
 function log(s) {
     console.log("tv:" + s);
 }
 
+function fit() {
+    var a = innerWidth / innerHeight, v = 16 / 9;
+    document.documentElement.style.setProperty("--s", Math.max(a / v, v / a));
+}
+
+addEventListener("resize", fit);
+fit();
+
 function onYouTubeIframeAPIReady() {
-    p = new YT.Player("p", {
+    yt = new YT.Player("screen", {
         width: "100%",
         height: "100%",
         videoId: q.get("v"),
-        playerVars: {autoplay: 1, controls: 0, rel: 0, fs: 0, disablekb: 1, iv_load_policy: 3, playsinline: 1, start: +q.get("t") || 0},
+        playerVars: {autoplay: 1, controls: 0, rel: 0, fs: 0, disablekb: 1, iv_load_policy: 3, modestbranding: 1, playsinline: 1, start: Math.floor(want)},
         events: {
             onReady: function () {
-                p.mute();
-                p.playVideo();
+                ready = true;
+                yt.setVolume(vol);
+                yt.unMute();
+                yt.playVideo();
+            },
+            onAutoplayBlocked: function () {
+                yt.mute();
+                yt.playVideo();
+                log("silent");
             },
             onStateChange: function (e) {
-                if (e.data != 1 || ok) return;
-                ok = true;
-                log("dur:" + p.getDuration());
-                log("ok");
+                if (e.data == 1 && !started) {
+                    started = true;
+                    log("dur:" + yt.getDuration());
+                } else if (e.data == 0) {
+                    ended = true;
+                    ok = false;
+                    document.getElementById("screen").style.visibility = "hidden";
+                    log("end");
+                } else if (e.data == 3 && ok) {
+                    ok = false;
+                    log("wait");
+                }
             },
             onError: function (e) {
                 log("err:" + e.data);
@@ -41,16 +65,31 @@ function onYouTubeIframeAPIReady() {
     });
 }
 
+setInterval(function () {
+    if (!started || ended) return;
+    var cur = yt.getCurrentTime();
+    if (!ok && yt.getPlayerState() == 1 && cur > last + 0.05 && Math.abs(cur - want) <= 4) {
+        ok = true;
+        log("ok");
+    }
+    last = cur;
+}, 250);
+
 window.tvSync = function (t, v, play) {
+    want = t;
+    if (!ready) return;
+    if (v != vol) {
+        vol = v;
+        yt.setVolume(v);
+    }
+    if (!started || ended) return;
+    if (Math.abs(yt.getCurrentTime() - t) > 4) yt.seekTo(t, true);
     if (!ok) return;
-    var d = p.getDuration();
-    if (d && t >= d) return;
-    p.unMute();
-    p.setVolume(v);
-    if (Math.abs(p.getCurrentTime() - t) > 4) p.seekTo(t, true);
-    if (play) p.playVideo();
-    else p.pauseVideo();
+    var s = yt.getPlayerState();
+    if (play && s != 1 && s != 3) yt.playVideo();
+    else if (!play && (s == 1 || s == 3)) yt.pauseVideo();
 };
 </script>
+<script src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>
