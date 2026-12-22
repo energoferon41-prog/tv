@@ -3,91 +3,83 @@
 <head>
 <meta charset="utf-8">
 <style>
-html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none }
-#screen { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; border: 0; pointer-events: none; transform: scale(var(--s, 1)) }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+#screen {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--k) * 16px);
+    height: calc(var(--k) * 9px);
+    transform: translate(-50%, -50%);
+    border: 0;
+    pointer-events: none;
+}
 </style>
 </head>
 <body>
 <div id="screen"></div>
 <script>
-var q = new URLSearchParams(location.search);
-var yt, ready, started, ok, ended, last = 0;
-var want = +q.get("t") || 0, vol = +q.get("a") || 0;
+const query = new URLSearchParams(location.search);
+const ZOOM = 1.2;
+let player;
+let started = false;
+let ended = false;
 
-function log(s) {
-    console.log("tv:" + s);
-}
+const log = text => console.log("tv:" + text);
 
-function fit() {
-    var a = innerWidth / innerHeight, v = 16 / 9;
-    document.documentElement.style.setProperty("--s", Math.max(a / v, v / a));
-}
-
+const fit = () => document.documentElement.style.setProperty("--k", Math.max(innerWidth / 16, innerHeight / 9) * ZOOM);
 addEventListener("resize", fit);
 fit();
 
 function onYouTubeIframeAPIReady() {
-    yt = new YT.Player("screen", {
-        width: "100%",
-        height: "100%",
-        videoId: q.get("v"),
-        playerVars: {autoplay: 1, controls: 0, rel: 0, fs: 0, disablekb: 1, iv_load_policy: 3, modestbranding: 1, playsinline: 1, start: Math.floor(want)},
+    player = new YT.Player("screen", {
+        videoId: query.get("v"),
+        playerVars: {
+            autoplay: 1,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            modestbranding: 1,
+            rel: 0,
+            iv_load_policy: 3,
+            cc_load_policy: 0,
+            playsinline: 1,
+            start: Math.floor(query.get("t")) || 0
+        },
         events: {
-            onReady: function () {
-                ready = true;
-                yt.setVolume(vol);
-                yt.unMute();
-                yt.playVideo();
+            onReady() {
+                player.unMute();
+                player.setVolume(+query.get("a") || 0);
+                player.playVideo();
             },
-            onAutoplayBlocked: function () {
-                yt.mute();
-                yt.playVideo();
-                log("silent");
-            },
-            onStateChange: function (e) {
-                if (e.data == 1 && !started) {
+            onStateChange(event) {
+                if (event.data === YT.PlayerState.PLAYING && !started) {
                     started = true;
-                    log("dur:" + yt.getDuration());
-                } else if (e.data == 0) {
+                    log("dur:" + player.getDuration());
+                    setTimeout(() => ended || log("ok"), 600);
+                }
+                if (event.data === YT.PlayerState.ENDED) {
                     ended = true;
-                    ok = false;
-                    document.getElementById("screen").style.visibility = "hidden";
                     log("end");
-                } else if (e.data == 3 && ok) {
-                    ok = false;
-                    log("wait");
                 }
             },
-            onError: function (e) {
-                log("err:" + e.data);
-            }
+            onAutoplayBlocked() {
+                player.mute();
+                player.playVideo();
+                log("silent");
+            },
+            onError: event => log("err:" + event.data)
         }
     });
 }
 
-setInterval(function () {
+window.tvSync = (time, volume, play) => {
     if (!started || ended) return;
-    var cur = yt.getCurrentTime();
-    if (!ok && yt.getPlayerState() == 1 && cur > last + 0.05 && Math.abs(cur - want) <= 4) {
-        ok = true;
-        log("ok");
-    }
-    last = cur;
-}, 250);
-
-window.tvSync = function (t, v, play) {
-    want = t;
-    if (!ready) return;
-    if (v != vol) {
-        vol = v;
-        yt.setVolume(v);
-    }
-    if (!started || ended) return;
-    if (Math.abs(yt.getCurrentTime() - t) > 4) yt.seekTo(t, true);
-    if (!ok) return;
-    var s = yt.getPlayerState();
-    if (play && s != 1 && s != 3) yt.playVideo();
-    else if (!play && (s == 1 || s == 3)) yt.pauseVideo();
+    player.setVolume(volume);
+    if (Math.abs(player.getCurrentTime() - time) > 4) player.seekTo(time, true);
+    const state = player.getPlayerState();
+    if (play && state === YT.PlayerState.PAUSED) player.playVideo();
+    if (!play && state === YT.PlayerState.PLAYING) player.pauseVideo();
 };
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
