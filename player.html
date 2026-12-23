@@ -35,8 +35,8 @@ let started = false;
 let ended = false;
 let waitTimer = null;
 let lastSeek = 0;
+let startTime = Math.max(0, Math.floor(query.get("t")) || 0);
 
-const startTime = Math.max(0, Math.floor(query.get("t")) || 0);
 const vid = query.get("v");
 
 const iframe = document.createElement("iframe");
@@ -55,8 +55,18 @@ const clearWait = () => {
     }
 };
 
+const finish = stop => {
+    if (ended) return;
+    ended = true;
+    clearWait();
+    if (stop && player) player.stopVideo();
+    log("end");
+};
+
 const handlePlay = () => {
     if (ended) return;
+    const dur = player.getDuration();
+    if (!started && dur > 0 && startTime >= dur) return finish(true);
     if (started) {
         setTimeout(() => started && !ended && player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), 150);
         return;
@@ -86,17 +96,15 @@ window.onYouTubeIframeAPIReady = () => {
                 player.mute();
                 player.setVolume(0);
                 log("api");
+                const dur = player.getDuration();
+                if (dur > 0 && startTime >= dur) return finish(true);
                 player.playVideo();
                 if (player.getPlayerState() === YT.PlayerState.PLAYING) handlePlay();
             },
             onStateChange(event) {
                 if (event.data === YT.PlayerState.PLAYING) handlePlay();
                 if (event.data === YT.PlayerState.PAUSED) log("pause");
-                if (event.data === YT.PlayerState.ENDED) {
-                    ended = true;
-                    clearWait();
-                    log("end");
-                }
+                if (event.data === YT.PlayerState.ENDED) finish(false);
             },
             onAutoplayBlocked() {
                 player.mute();
@@ -110,13 +118,14 @@ window.onYouTubeIframeAPIReady = () => {
 
 window.tvLoad = (id, start) => {
     if (!ready) return;
+    startTime = Math.max(0, Math.floor(start) || 0);
     started = false;
     ended = false;
     lastSeek = 0;
     clearWait();
     player.mute();
     player.setVolume(0);
-    player.loadVideoById({ videoId: id, startSeconds: Math.max(0, Math.floor(start) || 0) });
+    player.loadVideoById({ videoId: id, startSeconds: startTime });
 };
 
 window.tvSync = (time, volume, play) => {
@@ -124,10 +133,12 @@ window.tvSync = (time, volume, play) => {
     const states = YT.PlayerState;
     const state = player.getPlayerState();
     const running = state === states.PLAYING || state === states.BUFFERING;
-    if (volume > 0 && player.isMuted()) player.unMute();
-    player.setVolume(volume);
     const dur = player.getDuration();
-    if (dur > 0 && state !== states.BUFFERING && Math.abs(player.getCurrentTime() - time) > 5 && Date.now() - lastSeek > 3000) {
+    if (dur > 0 && time >= dur + 1) return finish(true);
+    if (volume > 0 && player.isMuted()) player.unMute();
+    else if (volume === 0 && !player.isMuted()) player.mute();
+    player.setVolume(volume);
+    if (play && dur > 0 && state !== states.BUFFERING && Math.abs(player.getCurrentTime() - time) > 2.5 && Date.now() - lastSeek > 2500) {
         lastSeek = Date.now();
         player.seekTo(time, true);
     }
