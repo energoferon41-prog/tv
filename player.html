@@ -108,7 +108,7 @@ window.onYouTubeIframeAPIReady = () => {
     });
 };
 
-window.tvSync = (time, volume, play) => {
+window.tvSync = (time, volume, play, force) => {
     if (!started || ended) return;
     const states = YT.PlayerState;
     const state = player.getPlayerState();
@@ -117,9 +117,13 @@ window.tvSync = (time, volume, play) => {
     else if (volume === 0 && !player.isMuted()) player.mute();
     player.setVolume(volume);
     const dur = player.getDuration();
-    if (play && dur > 0 && state !== states.BUFFERING && Math.abs(player.getCurrentTime() - time) > 2.5 && Date.now() - lastSeek > 2500) {
+    const target = dur > 0 ? Math.max(0, Math.min(time, dur)) : Math.max(0, time);
+    if (force) {
         lastSeek = Date.now();
-        player.seekTo(time, true);
+        player.seekTo(target, true);
+    } else if (play && dur > 0 && state !== states.BUFFERING && Math.abs(player.getCurrentTime() - target) > 2.5 && Date.now() - lastSeek > 2500) {
+        lastSeek = Date.now();
+        player.seekTo(target, true);
     }
     if (play && !running) player.playVideo();
     if (!play && running) player.pauseVideo();
