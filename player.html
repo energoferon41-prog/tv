@@ -2,75 +2,99 @@
 <html>
 <head>
 <meta charset="utf-8">
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://i.ytimg.com">
+<link rel="preconnect" href="https://www.google.com">
 <style>
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+}
 #screen {
     position: absolute;
     left: 0;
-    top: 0;
-    width: 1280px;
-    height: 720px;
-    transform-origin: 0 0;
-    transform: scale(var(--x), var(--y));
+    top: -50%;
+    width: 100%;
+    height: 200%;
     border: 0;
     pointer-events: none;
 }
 </style>
 </head>
 <body>
-<div id="screen"></div>
 <script>
-const query = new URLSearchParams(location.search);
+const query = new URLSearchParams(location.hash.slice(1) || location.search);
+const log = text => console.log("tv:" + text);
+
 let player;
 let ready = false;
 let started = false;
 let ended = false;
+let waitTimer = null;
+let lastSeek = 0;
 
-const log = text => console.log("tv:" + text);
+const startTime = Math.max(0, Math.floor(query.get("t")) || 0);
+const vid = query.get("v");
 
-const fit = () => {
-    document.documentElement.style.setProperty("--x", innerWidth / 1280);
-    document.documentElement.style.setProperty("--y", innerHeight / 720);
+const iframe = document.createElement("iframe");
+iframe.id = "screen";
+iframe.allow = "autoplay; encrypted-media";
+iframe.referrerPolicy = "strict-origin-when-cross-origin";
+iframe.src = "https://www.youtube.com/embed/" + encodeURIComponent(vid || "") +
+    "?enablejsapi=1&autoplay=1&mute=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&cc_load_policy=0&playsinline=1&start=" +
+    startTime + "&origin=" + encodeURIComponent(location.origin);
+document.body.appendChild(iframe);
+
+const clearWait = () => {
+    if (waitTimer) {
+        clearInterval(waitTimer);
+        waitTimer = null;
+    }
 };
-addEventListener("resize", fit);
-fit();
 
-setInterval(() => ready && !started && !ended && player.playVideo(), 1000);
+const handlePlay = () => {
+    if (ended) return;
+    if (started) {
+        setTimeout(() => started && !ended && player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), 150);
+        return;
+    }
+    if (waitTimer) return;
+    const t0 = player.getCurrentTime();
+    let ticks = 0;
+    waitTimer = setInterval(() => {
+        if (ended) return clearWait();
+        if (player.getPlayerState() !== YT.PlayerState.PLAYING) return;
+        if (player.getCurrentTime() > t0 + 0.12 || ++ticks >= 20) {
+            clearWait();
+            started = true;
+            log("dur:" + player.getDuration());
+            log("play");
+        }
+    }, 60);
+};
 
-function onYouTubeIframeAPIReady() {
+setInterval(() => ready && !started && !ended && !waitTimer && player.getPlayerState() !== YT.PlayerState.BUFFERING && player.playVideo(), 800);
+
+window.onYouTubeIframeAPIReady = () => {
     player = new YT.Player("screen", {
-        videoId: query.get("v"),
-        playerVars: {
-            autoplay: 1,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            modestbranding: 1,
-            rel: 0,
-            iv_load_policy: 3,
-            cc_load_policy: 0,
-            playsinline: 1,
-            start: Math.floor(query.get("t")) || 0
-        },
         events: {
             onReady() {
                 ready = true;
-                player.unMute();
+                player.mute();
                 player.setVolume(0);
+                log("api");
                 player.playVideo();
+                if (player.getPlayerState() === YT.PlayerState.PLAYING) handlePlay();
             },
             onStateChange(event) {
-                if (event.data === YT.PlayerState.PLAYING) {
-                    const first = !started;
-                    if (first) {
-                        started = true;
-                        log("dur:" + player.getDuration());
-                    }
-                    setTimeout(() => player.getPlayerState() === YT.PlayerState.PLAYING && log("play"), first ? 0 : 400);
-                }
+                if (event.data === YT.PlayerState.PLAYING) handlePlay();
                 if (event.data === YT.PlayerState.PAUSED) log("pause");
                 if (event.data === YT.PlayerState.ENDED) {
                     ended = true;
+                    clearWait();
                     log("end");
                 }
             },
@@ -82,20 +106,35 @@ function onYouTubeIframeAPIReady() {
             onError: event => log("err:" + event.data)
         }
     });
-}
+};
+
+window.tvLoad = (id, start) => {
+    if (!ready) return;
+    started = false;
+    ended = false;
+    lastSeek = 0;
+    clearWait();
+    player.mute();
+    player.setVolume(0);
+    player.loadVideoById({ videoId: id, startSeconds: Math.max(0, Math.floor(start) || 0) });
+};
 
 window.tvSync = (time, volume, play) => {
     if (!started || ended) return;
     const states = YT.PlayerState;
     const state = player.getPlayerState();
     const running = state === states.PLAYING || state === states.BUFFERING;
-    if (player.isMuted()) player.unMute();
+    if (volume > 0 && player.isMuted()) player.unMute();
     player.setVolume(volume);
-    if (Math.abs(player.getCurrentTime() - time) > 4) player.seekTo(time, true);
+    const dur = player.getDuration();
+    if (dur > 0 && state !== states.BUFFERING && Math.abs(player.getCurrentTime() - time) > 5 && Date.now() - lastSeek > 3000) {
+        lastSeek = Date.now();
+        player.seekTo(time, true);
+    }
     if (play && !running) player.playVideo();
     if (!play && running) player.pauseVideo();
 };
 </script>
-<script src="https://www.youtube.com/iframe_api"></script>
+<script async src="https://www.youtube.com/iframe_api"></script>
 </body>
 </html>
